@@ -4,6 +4,7 @@
 <div class="container-fluid">
   <h1 class="h3 mb-2">Insights</h1>
   <p class="text-muted mb-4">Sales, support, email, and provider health.</p>
+  {% if metrics_error %}<div class="alert alert-warning">Metrics partial: {{ metrics_error }}</div>{% endif %}
 
   <div class="nl-stat-grid mb-4">
     <div class="nl-stat"><div class="nl-stat__value">{{ metrics.orders_sold }}</div><div class="nl-stat__label">Orders sold</div></div>
@@ -28,11 +29,14 @@
         <ul class="small mb-0">
           {% for b in metrics.provider_balances %}
           <li><strong>{{ b.provider }}</strong>
-            {% if b.balance_usd is not none %} — ${{ b.balance_usd }}
+            {% if b.balance_usd is not none %} — ${{ "%.2f"|format(b.balance_usd|float) }}
+              {% if b.ok == true %}<span class="text-success"> live</span>{% endif %}
             {% elif b.ok == false %} — <span class="text-danger">error</span>
+              {% if b.error %}<br /><span class="text-muted">{{ b.error }}</span>{% endif %}
             {% elif b.portal_url %}
               — <a href="{{ b.portal_url }}" target="_blank" rel="noopener">{{ b.detail or 'Open portal' }}</a>
             {% else %} — {{ b.detail or 'see portal' }}{% endif %}
+            {% if b.role %}<br /><span class="text-muted">{{ b.role }}</span>{% endif %}
           </li>
           {% endfor %}
         </ul>

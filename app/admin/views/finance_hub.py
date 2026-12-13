@@ -19,6 +19,7 @@ from app.services.admin_finance import (
 from app.services.admin_monthly_summary import send_monthly_summary_email
 from app.services.admin_daily_summary import send_daily_summary_email
 from app.services.admin_weekly_summary import send_weekly_summary_email
+from app.services.provider_balances import fetch_provider_balances
 from app.services.stripe_mode import stripe_mode_info
 
 
@@ -60,6 +61,12 @@ class FinanceHubView(BaseView):
         days = int(request.query_params.get("days", "30"))
         read_only = not has_role(request, (ROLE_ADMIN,))
         summary = build_finance_snapshot_support(days=days) if read_only else build_finance_snapshot(days=days)
+        provider_balances: list = []
+        try:
+            # Live wallet probe (Access / Zesimo / Citrus) — same source as Insights.
+            provider_balances = await fetch_provider_balances()
+        except Exception:
+            provider_balances = []
 
         if request.method == "POST" and not read_only:
             form = await request.form()
@@ -103,6 +110,7 @@ class FinanceHubView(BaseView):
                 "read_only": read_only,
                 "show_documents": can_view_documents(session_role(request)),
                 "stripe_mode": stripe_mode_info(),
+                "provider_balances": provider_balances,
                 "flash_success": request.session.pop("flash_success", None),
                 "flash_error": request.session.pop("flash_error", None),
             },

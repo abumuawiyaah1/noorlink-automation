@@ -55,6 +55,13 @@ ADMIN_SCRIPTS: tuple[AdminScript, ...] = (
         confirmation="Ping Telna API (read-only, retired rail)?",
     ),
     AdminScript(
+        key="provider_wallet_probe",
+        title="Provider wallet probe (Access / Zesimo / Citrus)",
+        summary="Read-only live balance check for eSIM Access, Zesimo, and Citrus wallets.",
+        category="test",
+        confirmation="Probe Access / Zesimo / Citrus wallets (read-only)?",
+    ),
+    AdminScript(
         key="expire_promos",
         title="Expire finished promos",
         summary="Mark promos past end date as inactive.",
@@ -164,6 +171,15 @@ def run_admin_script(key: str) -> Dict[str, Any]:
         loop = asyncio.new_event_loop()
         try:
             return loop.run_until_complete(_telna_probe_async())
+        finally:
+            loop.close()
+
+    if key == "provider_wallet_probe":
+        from app.services.admin_provider_health import run_provider_probes
+
+        loop = asyncio.new_event_loop()
+        try:
+            return loop.run_until_complete(run_provider_probes())
         finally:
             loop.close()
 

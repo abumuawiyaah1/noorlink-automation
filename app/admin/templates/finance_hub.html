@@ -31,6 +31,25 @@
     </select></div>
   </form>
 
+  {% if provider_balances %}
+  <div class="nl-wizard-panel mb-4">
+    <h2 class="h6">Provider wallets</h2>
+    <ul class="small mb-0">
+      {% for b in provider_balances %}
+      <li><strong>{{ b.provider }}</strong>
+        {% if b.balance_usd is not none %} — ${{ "%.2f"|format(b.balance_usd|float) }}
+          {% if b.ok == true %}<span class="text-success"> live</span>{% endif %}
+        {% elif b.ok == false %} — <span class="text-danger">unreachable</span>
+          {% if b.error %}<span class="text-muted"> ({{ b.error }})</span>{% endif %}
+        {% elif b.detail %} — {{ b.detail }}
+        {% else %} — n/a{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    <p class="text-muted small mt-2 mb-0">Zesimo / Access / Citrus prepaid balances from live API probes.</p>
+  </div>
+  {% endif %}
+
   <div class="nl-stat-grid mb-4">
     <div class="nl-stat"><div class="nl-stat__value">${{ "%.0f"|format(summary.revenue_cents / 100) }}</div><div class="nl-stat__label">Revenue</div></div>
     {% if not read_only %}

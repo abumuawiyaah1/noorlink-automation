@@ -44,10 +44,54 @@ def build_business_metrics(*, days: int = 30) -> Dict[str, Any]:
             for ticket in tickets:
                 support_by_category[ticket.category or "other"] += 1
 
-    recent_failures = [
-        e
-        for e in list_ops_events(limit=50, event_type="fulfillment_failed")
-    ]
+    recent_failures: List[Any] = []
+    try:
+        recent_failures = [
+            e for e in list_ops_events(limit=50, event_type="fulfillment_failed")
+        ]
+    except Exception:
+        recent_failures = []
+
+    def _safe(label: str, fn):
+        try:
+            return fn()
+        except Exception as exc:
+            return {"error": f"{label}: {exc}"[:240]}
+
+    balances: List[Any]
+    try:
+        balances = fetch_provider_balances_sync()
+    except Exception as exc:
+        balances = [{"provider": "all", "ok": False, "error": str(exc)[:200]}]
+
+    promo = _safe("promo", lambda: build_promo_performance(days=days))
+    if not isinstance(promo, dict):
+        promo = {"error": "promo_performance invalid"}
+    promo.setdefault("attribution_chart", [])
+    promo.setdefault("insider_attribution", [])
+    promo.setdefault("top_redeemed", [])
+
+    insider = _safe("insider", build_insider_performance)
+    if not isinstance(insider, dict):
+        insider = {"recent_issues": []}
+    insider.setdefault("recent_issues", [])
+
+    email = _safe("email", email_analytics_summary)
+    if not isinstance(email, dict):
+        email = {"total_logged": 0}
+    email.setdefault("total_logged", 0)
+
+    sla = _safe("sla", sla_summary)
+    if not isinstance(sla, dict):
+        sla = {"waiting_over_24h": 0}
+    sla.setdefault("waiting_over_24h", 0)
+
+    try:
+        trending = get_trending(limit=5)
+    except Exception:
+        trending = []
+    if not isinstance(trending, list):
+        trending = []
 
     return {
         "period_days": days,
@@ -55,11 +99,11 @@ def build_business_metrics(*, days: int = 30) -> Dict[str, Any]:
         "top_countries": plans_by_country.most_common(10),
         "top_plans": plans_by_name.most_common(10),
         "support_by_category": support_by_category.most_common(10),
-        "trending_searches": get_trending(limit=5),
-        "email_analytics": email_analytics_summary(),
-        "promo_performance": build_promo_performance(days=days),
-        "insider_performance": build_insider_performance(),
-        "provider_balances": fetch_provider_balances_sync(),
-        "sla": sla_summary(),
+        "trending_searches": trending,
+        "email_analytics": email,
+        "promo_performance": promo,
+        "insider_performance": insider,
+        "provider_balances": balances,
+        "sla": sla,
         "recent_fulfillment_failures": recent_failures[:10],
     }
