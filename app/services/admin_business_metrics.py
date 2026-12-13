@@ -14,9 +14,6 @@ from app.services.admin_promo_insights import build_insider_performance, build_p
 from app.services.admin_support_sla import sla_summary
 from app.services.analytics_store import get_trending
 from app.services.ops_event_log import email_analytics_summary, list_ops_events
-from app.services.provider_balances import fetch_provider_balances_sync
-
-
 def build_business_metrics(*, days: int = 30) -> Dict[str, Any]:
     factory = get_session_factory()
     since = datetime.now(timezone.utc) - timedelta(days=days)
@@ -58,11 +55,9 @@ def build_business_metrics(*, days: int = 30) -> Dict[str, Any]:
         except Exception as exc:
             return {"error": f"{label}: {exc}"[:240]}
 
-    balances: List[Any]
-    try:
-        balances = fetch_provider_balances_sync()
-    except Exception as exc:
-        balances = [{"provider": "all", "ok": False, "error": str(exc)[:200]}]
+    # Do not call upstream wallets here — Finance / Insights probe buttons do that.
+    # Inline balance fetches were 500ing admin pages when providers hung or returned odd payloads.
+    balances: List[Any] = []
 
     promo = _safe("promo", lambda: build_promo_performance(days=days))
     if not isinstance(promo, dict):

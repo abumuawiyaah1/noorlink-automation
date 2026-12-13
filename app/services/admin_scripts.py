@@ -176,9 +176,31 @@ def run_admin_script(key: str) -> Dict[str, Any]:
 
     if key == "provider_wallet_probe":
         from app.services.admin_provider_health import run_provider_probes
+        from app.services.provider_balances import wallet_rows_for_template
 
         def _run_probe() -> Dict[str, Any]:
-            return asyncio.run(run_provider_probes())
+            result = asyncio.run(run_provider_probes())
+            balances = result.get("balances") if isinstance(result, dict) else None
+            if isinstance(balances, list):
+                result = dict(result)
+                result["wallet_lines"] = wallet_rows_for_template(balances)
+                # Drop bulky/raw fields that can break tojson in templates.
+                safe_balances = []
+                for row in balances:
+                    safe_balances.append(
+                        {
+                            "provider": str(row.get("provider") or ""),
+                            "ok": row.get("ok"),
+                            "configured": bool(row.get("configured")),
+                            "balance_usd": row.get("balance_usd")
+                            if isinstance(row.get("balance_usd"), (int, float))
+                            else None,
+                            "error": str(row.get("error") or "")[:200] or None,
+                            "detail": str(row.get("detail") or "")[:200] or None,
+                        }
+                    )
+                result["balances"] = safe_balances
+            return result
 
         try:
             asyncio.get_running_loop()

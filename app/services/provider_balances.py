@@ -276,3 +276,23 @@ def fetch_provider_balances_sync() -> List[Dict[str, Any]]:
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         return pool.submit(_run).result(timeout=45)
+
+
+def wallet_rows_for_template(rows: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+    """Pre-format wallet rows so Jinja never coerces types."""
+    out: List[Dict[str, str]] = []
+    for row in rows or []:
+        provider = str(row.get("provider") or "unknown")
+        balance = row.get("balance_usd")
+        ok = row.get("ok")
+        if isinstance(balance, (int, float)):
+            amount = f"${float(balance):.2f}"
+            status = "live" if ok else "ok"
+            line = f"{amount} ({status})"
+        elif ok is False:
+            err = str(row.get("error") or row.get("detail") or "unreachable")[:200]
+            line = f"unreachable — {err}"
+        else:
+            line = str(row.get("detail") or "n/a")[:200]
+        out.append({"provider": provider, "line": line})
+    return out
