@@ -28,20 +28,40 @@ class InsightsHubView(BaseView):
     @expose("/insights", identity="insights-hub", methods=["GET", "POST"])
     async def hub(self, request: Request):
         days = int(request.query_params.get("days", "30"))
-        metrics = build_business_metrics(days=days)
+        metrics_error = None
+        try:
+            metrics = build_business_metrics(days=days)
+        except Exception as exc:
+            metrics_error = str(exc)[:240]
+            metrics = {
+                "period_days": days,
+                "orders_sold": 0,
+                "top_countries": [],
+                "top_plans": [],
+                "support_by_category": [],
+                "trending_searches": [],
+                "email_analytics": {"total_logged": 0},
+                "promo_performance": {
+                    "attribution_chart": [],
+                    "insider_attribution": [],
+                    "top_redeemed": [],
+                },
+                "insider_performance": {"recent_issues": []},
+                "provider_balances": [],
+                "sla": {"waiting_over_24h": 0},
+                "recent_fulfillment_failures": [],
+            }
         providers = build_provider_health()
         probe_result = None
 
         if request.method == "POST":
             form = await request.form()
             if str(form.get("action")) == "probe_providers":
-                import asyncio
-
-                loop = asyncio.new_event_loop()
-                try:
-                    probe_result = loop.run_until_complete(run_provider_probes())
-                finally:
-                    loop.close()
+                probe_result = await run_provider_probes()
+                # Prefer live probe balances over the cached metrics snapshot.
+                if isinstance(probe_result.get("balances"), list):
+                    metrics["provider_balances"] = probe_result["balances"]
+                providers = list(probe_result.get("providers") or providers)
 
         return await self.templates.TemplateResponse(
             request,
@@ -50,6 +70,7 @@ class InsightsHubView(BaseView):
                 "metrics": metrics,
                 "providers": providers,
                 "probe_result": probe_result,
+                "metrics_error": metrics_error,
                 "days": days,
             },
         )
