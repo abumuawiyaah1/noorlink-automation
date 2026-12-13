@@ -29,6 +29,7 @@ from app.services.fulfillment_map import (
     FulfillmentMapError,
     FulfillmentTarget,
     enforce_saudi_access_policy,
+    list_fulfillment_candidates,
     resolve_fulfillment_target,
 )
 
@@ -891,6 +892,77 @@ def _zesimo_provision(
     return _run_async(_zesimo_provision_async(order_row, target))
 
 
+def is_retryable_provision_error(exc: BaseException) -> bool:
+    """True when another mapped provider/SKU should be tried (dead SKU, empty wallet)."""
+    from app.services.esim_access import EsimAccessError
+    from app.services.zesimo import ZesimoAuthError, ZesimoConflictError, ZesimoError
+
+    if isinstance(exc, (ZesimoAuthError, ZesimoConflictError)):
+        return False
+    if isinstance(exc, ZesimoError):
+        if exc.status_code in {401, 403, 409}:
+            return False
+        return True
+    if isinstance(exc, EsimAccessError):
+        code = str(getattr(exc, "code", "") or "")
+        # Duplicate transactionId — that Access order may already exist.
+        if code == "310402":
+            return False
+        return True
+    message = str(exc).lower()
+    retry_markers = (
+        "package is not active",
+        "not active",
+        "insufficient balance",
+        "balance too low",
+        "below wholesale",
+        "package not found",
+        "sku not found",
+    )
+    return any(marker in message for marker in retry_markers)
+
+
+def _dispatch_provider(
+    order_row: Dict[str, Any],
+    *,
+    provider: str,
+    target: Optional[FulfillmentTarget],
+) -> Dict[str, Any]:
+    if provider == "esimaccess":
+        if target is None:
+            raise FulfillmentMapError(
+                "esimaccess selected but no fulfillment map target on order"
+            )
+        return _with_branded_install(_esimaccess_provision(order_row, target))
+    if provider == "telna":
+        if target is None:
+            raise FulfillmentMapError(
+                "telna selected but no fulfillment map target on order"
+            )
+        return _with_branded_install(_telna_provision(order_row, target))
+    if provider == "zesimo":
+        if target is None:
+            raise FulfillmentMapError(
+                "zesimo selected but no fulfillment map target on order "
+                "(provider_sku must be Zesimo package id)"
+            )
+        return _with_branded_install(_zesimo_provision(order_row, target))
+    if provider == "weconnect":
+        if target is None:
+            raise FulfillmentMapError(
+                "weconnect selected but no fulfillment map target on order "
+                "(provider_sku must be WeConnect plan UUID)"
+            )
+        return _with_branded_install(_weconnect_provision(order_row, target))
+    if provider == "citrus":
+        return _with_branded_install(_citrus_provision(order_row))
+    if provider == "simbase":
+        raise NotImplementedError(
+            "Simbase auto-provision is not wired yet; set ESIM_PROVIDER=citrus or mock"
+        )
+    return _with_branded_install(_mock_provision(order_row))
+
+
 def resolve_provider(explicit: Optional[str] = None) -> str:
     settings = get_settings()
     provider = (explicit or settings.esim_provider or "mock").strip().lower()
@@ -950,55 +1022,55 @@ def provision_esim(order_row: Dict[str, Any]) -> Dict[str, Any]:
             }
         )
 
-    target = resolve_fulfillment_target(order_row)
+    candidates = list_fulfillment_candidates(order_row)
+    target = candidates[0] if candidates else resolve_fulfillment_target(order_row)
     try:
         enforce_saudi_access_policy(order_row, target)
     except FulfillmentMapError:
         raise
 
-    if target is not None:
-        provider = target.provider
-        logger.info(
-            "Fulfillment map hit order=%s key=%s provider=%s sku=%s source=%s",
-            order_row.get("order_number"),
-            target.catalog_key,
-            provider,
-            target.provider_sku,
-            target.source,
-        )
-    else:
-        provider = resolve_provider()
+    if not candidates and target is not None:
+        candidates = [target]
 
-    if provider == "esimaccess":
-        if target is None:
-            raise FulfillmentMapError(
-                "esimaccess selected but no fulfillment map target on order"
-            )
-        return _with_branded_install(_esimaccess_provision(order_row, target))
-    if provider == "telna":
-        if target is None:
-            raise FulfillmentMapError(
-                "telna selected but no fulfillment map target on order"
-            )
-        return _with_branded_install(_telna_provision(order_row, target))
-    if provider == "zesimo":
-        if target is None:
-            raise FulfillmentMapError(
-                "zesimo selected but no fulfillment map target on order "
-                "(provider_sku must be Zesimo package id)"
-            )
-        return _with_branded_install(_zesimo_provision(order_row, target))
-    if provider == "weconnect":
-        if target is None:
-            raise FulfillmentMapError(
-                "weconnect selected but no fulfillment map target on order "
-                "(provider_sku must be WeConnect plan UUID)"
-            )
-        return _with_branded_install(_weconnect_provision(order_row, target))
-    if provider == "citrus":
-        return _with_branded_install(_citrus_provision(order_row))
-    if provider == "simbase":
-        raise NotImplementedError(
-            "Simbase auto-provision is not wired yet; set ESIM_PROVIDER=citrus or mock"
+    last_error: Optional[BaseException] = None
+    for index, attempt in enumerate(candidates or [None]):
+        provider = attempt.provider if attempt is not None else resolve_provider()
+        logger.info(
+            "Fulfillment map hit order=%s key=%s provider=%s sku=%s source=%s attempt=%s/%s",
+            order_row.get("order_number"),
+            attempt.catalog_key if attempt is not None else None,
+            provider,
+            attempt.provider_sku if attempt is not None else None,
+            attempt.source if attempt is not None else "global",
+            index + 1,
+            max(len(candidates or []), 1),
         )
-    return _with_branded_install(_mock_provision(order_row))
+        try:
+            if attempt is not None:
+                try:
+                    enforce_saudi_access_policy(order_row, attempt)
+                except FulfillmentMapError:
+                    if index + 1 < len(candidates):
+                        continue
+                    raise
+            return _dispatch_provider(order_row, provider=provider, target=attempt)
+        except Exception as exc:
+            last_error = exc
+            can_retry = (
+                index + 1 < len(candidates or [])
+                and is_retryable_provision_error(exc)
+            )
+            if not can_retry:
+                raise
+            logger.warning(
+                "Primary fulfillment failed order=%s provider=%s sku=%s (%s); "
+                "trying mapped backup",
+                order_row.get("order_number"),
+                provider,
+                attempt.provider_sku if attempt is not None else None,
+                exc,
+            )
+
+    if last_error is not None:
+        raise last_error
+    return _dispatch_provider(order_row, provider=resolve_provider(), target=None)

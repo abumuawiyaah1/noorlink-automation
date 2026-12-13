@@ -695,6 +695,108 @@ def _gb_close(a: Optional[float], b: Optional[float], tol: float = 0.05) -> bool
     return abs(float(a) - float(b)) <= tol
 
 
+_RETIRED_PROVIDERS = frozenset({"telna", "weconnect"})
+_SECONDARY_NOTE_RE = re.compile(
+    r"secondary=(esimaccess|zesimo):([A-Za-z0-9_-]+)(?:\s+\$([0-9]+(?:\.[0-9]+)?))?",
+    re.IGNORECASE,
+)
+
+
+def _lookup_slugs_for_country(country: Optional[str]) -> set[str]:
+    slug = normalize_country_slug(country)
+    if slug == "united-arab-emirates":
+        slug = "uae"
+    lookup_slugs = set(_me_silent_lookup_slugs(slug or ""))
+    if slug:
+        lookup_slugs.add(slug)
+    return lookup_slugs
+
+
+def _row_country_ok(
+    row: Dict[str, Any], *, lookup_slugs: set[str], country: Optional[str]
+) -> bool:
+    row_slug = normalize_country_slug(row.get("country_slug"))
+    if row_slug == "united-arab-emirates":
+        row_slug = "uae"
+    row_code = (row.get("country_code") or "").upper()
+    if lookup_slugs and row_slug and row_slug in lookup_slugs:
+        return True
+    if is_saudi_destination(country) and row_code == "SA":
+        return True
+    return False
+
+
+def _row_plan_ok(
+    row: Dict[str, Any],
+    *,
+    data_gb: Optional[float],
+    validity_days: Optional[int],
+) -> bool:
+    if data_gb is not None and row.get("data_gb") is not None:
+        if not _gb_close(float(data_gb), float(row["data_gb"])):
+            return False
+    elif data_gb is None:
+        return False
+    if (
+        validity_days is not None
+        and row.get("validity_days") is not None
+        and int(validity_days) != int(row["validity_days"])
+    ):
+        return False
+    return True
+
+
+def _live_provider(row: Dict[str, Any]) -> bool:
+    return str(row.get("provider") or "").strip().lower() not in _RETIRED_PROVIDERS
+
+
+def _wholesale_sort_key(row: Dict[str, Any]) -> tuple:
+    cents = row.get("wholesale_cents")
+    if cents is None:
+        return (1, 10**12)
+    try:
+        return (0, int(cents))
+    except (TypeError, ValueError):
+        return (1, 10**12)
+
+
+def _target_sku_key(target: FulfillmentTarget) -> tuple:
+    return (
+        str(target.provider or "").strip().lower(),
+        str(target.provider_sku or "").strip().lower(),
+    )
+
+
+def _secondary_row_from_notes(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Cutover notes encode `secondary=esimaccess:SKU $x.xx` for failover."""
+    match = _SECONDARY_NOTE_RE.search(str(row.get("notes") or ""))
+    if not match:
+        return None
+    provider = match.group(1).strip().lower()
+    sku = match.group(2).strip()
+    wholesale_cents = None
+    if match.group(3):
+        try:
+            wholesale_cents = int(round(float(match.group(3)) * 100))
+        except (TypeError, ValueError):
+            wholesale_cents = None
+    catalog_key = str(row.get("catalog_key") or "").strip()
+    return {
+        "catalog_key": f"{catalog_key}-secondary" if catalog_key else f"{provider}-{sku}",
+        "country_code": row.get("country_code"),
+        "country_slug": row.get("country_slug"),
+        "data_gb": row.get("data_gb"),
+        "validity_days": row.get("validity_days"),
+        "provider": provider,
+        "provider_sku": sku,
+        "provider_slug": f"{provider}-{sku}",
+        "wholesale_cents": wholesale_cents,
+        "period_num": row.get("period_num"),
+        "is_active": True,
+        "notes": "parsed from secondary= note",
+    }
+
+
 def _match_static(
     *,
     package_id: Optional[str],
@@ -783,55 +885,13 @@ def resolve_fulfillment_target(
         or order_row.get("wants_topup")
     )
 
-    rows = _fetch_db_maps()
-    mapped: Optional[FulfillmentTarget] = None
-    if rows:
-        if package_id:
-            for row in rows:
-                if str(row.get("package_id") or "") == str(package_id):
-                    mapped = _row_to_target(row, source="db:package_id")
-                    break
-
-        if mapped is None:
-            slug = normalize_country_slug(country)
-            if slug == "united-arab-emirates":
-                slug = "uae"
-            lookup_slugs = set(_me_silent_lookup_slugs(slug or ""))
-            if slug:
-                lookup_slugs.add(slug)
-            for row in rows:
-                row_slug = normalize_country_slug(row.get("country_slug"))
-                if row_slug == "united-arab-emirates":
-                    row_slug = "uae"
-                row_code = (row.get("country_code") or "").upper()
-                country_ok = False
-                if slug and row_slug and row_slug in lookup_slugs:
-                    country_ok = True
-                if is_saudi_destination(country) and row_code == "SA":
-                    country_ok = True
-                if not country_ok:
-                    continue
-                if data_gb is not None and row.get("data_gb") is not None:
-                    if not _gb_close(float(data_gb), float(row["data_gb"])):
-                        continue
-                elif data_gb is None:
-                    continue
-                if (
-                    validity_days is not None
-                    and row.get("validity_days") is not None
-                    and int(validity_days) != int(row["validity_days"])
-                ):
-                    continue
-                mapped = _row_to_target(row, source="db:country_data")
-                break
-
-    if mapped is None:
-        mapped = _match_static(
-            package_id=str(package_id) if package_id else None,
-            country=country,
-            data_gb=float(data_gb) if data_gb is not None else None,
-            validity_days=validity_days,
-        )
+    candidates = list_fulfillment_map_targets(
+        package_id=str(package_id) if package_id else None,
+        country=country,
+        data_gb=float(data_gb) if data_gb is not None else None,
+        validity_days=validity_days,
+    )
+    mapped = candidates[0] if candidates else None
 
     if not use_smart_cascade:
         return mapped
@@ -849,6 +909,165 @@ def resolve_fulfillment_target(
     except Exception as exc:
         logger.warning("Smart fulfillment cascade failed (%s); using map only", exc)
         return mapped
+
+
+def list_fulfillment_map_targets(
+    *,
+    package_id: Optional[str] = None,
+    country: Optional[str],
+    data_gb: Optional[float],
+    validity_days: Optional[int],
+) -> List[FulfillmentTarget]:
+    """
+    All live map rows for this plan, cheapest wholesale first.
+
+    Duplicate catalog keys (e.g. Zesimo `us-10gb-30` + Access `usa-10gb-30`) both
+    match after slug aliasing. Cutover design is primary=cheaper, secondary=failover.
+    """
+    rows = [r for r in (_fetch_db_maps() or []) if _live_provider(r)]
+    matched: List[Dict[str, Any]] = []
+    seen_skus: set[tuple] = set()
+
+    def _add_row(row: Dict[str, Any], *, source: str) -> None:
+        provider = str(row.get("provider") or "").strip().lower()
+        sku = str(row.get("provider_sku") or "").strip().lower()
+        key = (provider, sku)
+        if not provider or not sku or key in seen_skus:
+            return
+        seen_skus.add(key)
+        tagged = dict(row)
+        tagged["_source"] = source
+        matched.append(tagged)
+
+    if rows and package_id:
+        for row in rows:
+            if str(row.get("package_id") or "") == str(package_id):
+                _add_row(row, source="db:package_id")
+                break
+
+    lookup_slugs = _lookup_slugs_for_country(country)
+    for row in rows:
+        if not _row_country_ok(row, lookup_slugs=lookup_slugs, country=country):
+            continue
+        if not _row_plan_ok(row, data_gb=data_gb, validity_days=validity_days):
+            continue
+        _add_row(row, source="db:country_data")
+
+    for row in list(matched):
+        secondary = _secondary_row_from_notes(row)
+        if secondary and _live_provider(secondary):
+            _add_row(secondary, source="db:secondary_note")
+
+    if not matched:
+        static = _match_static(
+            package_id=package_id,
+            country=country,
+            data_gb=data_gb,
+            validity_days=validity_days,
+        )
+        return [static] if static else []
+
+    matched.sort(key=_wholesale_sort_key)
+    return [
+        _row_to_target(row, source=str(row.get("_source") or "db:country_data"))
+        for row in matched
+    ]
+
+
+def list_fulfillment_candidates(
+    order_row: Dict[str, Any],
+    *,
+    package: Optional[Dict[str, Any]] = None,
+) -> List[FulfillmentTarget]:
+    """
+    Ordered provision attempts: chosen primary, then map backups, then catalog cascade.
+
+    Locked-country maps stay primary (cheapest live row). If that SKU is dead
+    upstream, provision walks the rest instead of failing the paid order.
+    """
+    package_id = order_row.get("package_id") or (package or {}).get("id")
+    country = order_row.get("country") or (package or {}).get("country")
+    data_gb = order_row.get("data_total_gb")
+    if data_gb is None and package:
+        data_gb = package.get("data_total_gb")
+    validity_days = None
+    if package and package.get("validity_days") is not None:
+        try:
+            validity_days = int(package["validity_days"])
+        except (TypeError, ValueError):
+            validity_days = None
+    if validity_days is None and order_row.get("validity_days") is not None:
+        try:
+            validity_days = int(order_row["validity_days"])
+        except (TypeError, ValueError):
+            validity_days = None
+
+    metadata = order_row.get("metadata") or {}
+    if not isinstance(metadata, dict):
+        metadata = {}
+    wants_topup = bool(
+        metadata.get("wants_topup")
+        or metadata.get("wantsTopUp")
+        or order_row.get("wants_topup")
+    )
+
+    map_targets = list_fulfillment_map_targets(
+        package_id=str(package_id) if package_id else None,
+        country=country,
+        data_gb=float(data_gb) if data_gb is not None else None,
+        validity_days=validity_days,
+    )
+    mapped = map_targets[0] if map_targets else None
+    chosen = mapped
+    try:
+        from app.services.fulfillment_resolver import choose_fulfillment_target
+
+        chosen = choose_fulfillment_target(
+            country=str(country or ""),
+            data_gb=float(data_gb) if data_gb is not None else None,
+            validity_days=validity_days,
+            mapped=mapped,
+            wants_topup=wants_topup,
+        )
+    except Exception as exc:
+        logger.warning("Smart fulfillment cascade failed (%s); using map only", exc)
+
+    out: List[FulfillmentTarget] = []
+    seen: set[tuple] = set()
+
+    def _add(target: Optional[FulfillmentTarget]) -> None:
+        if target is None:
+            return
+        key = _target_sku_key(target)
+        if not key[0] or not key[1] or key in seen:
+            return
+        if key[0] in _RETIRED_PROVIDERS:
+            return
+        seen.add(key)
+        out.append(target)
+
+    _add(chosen)
+    for target in map_targets:
+        _add(target)
+
+    if (
+        not is_saudi_destination(country)
+        and data_gb is not None
+        and validity_days is not None
+    ):
+        try:
+            from app.services.fulfillment_resolver import resolve_cascade
+
+            _add(
+                resolve_cascade(
+                    country=str(country or ""),
+                    data_gb=float(data_gb),
+                    validity_days=int(validity_days),
+                )
+            )
+        except Exception as exc:
+            logger.warning("Cascade backup lookup failed: %s", exc)
+    return out
 
 
 def enforce_provider_credentials(

@@ -167,9 +167,9 @@ async def run_provider_probes() -> Dict[str, Any]:
             "payg_regional": "citrus",
             "optional_funded": "zesimo",
             "note": (
-                "Turkey sellable ladders are mostly Access in production. "
-                "Zesimo may still hold prepaid balance and fulfill leftover "
-                "map rows. No automatic mid-order failover between providers."
+                "Primary = cheaper live map row (usually Access). "
+                "If that SKU is inactive or the wallet is empty, provision "
+                "retries the cutover secondary (often Zesimo) then catalog cascade."
             ),
         },
     }
