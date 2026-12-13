@@ -29,14 +29,13 @@
         <ul class="small mb-0">
           {% for b in metrics.provider_balances %}
           <li><strong>{{ b.provider }}</strong>
-            {% if b.balance_usd is number %} — ${{ "%.2f"|format(b.balance_usd) }}
-              {% if b.ok %}<span class="text-success"> live</span>{% endif %}
+            {% if b.line %} — {{ b.line }}
+            {% elif b.balance_display %} — {{ b.balance_display }}
             {% elif b.ok == false %} — <span class="text-danger">error</span>
               {% if b.error %}<br /><span class="text-muted">{{ b.error }}</span>{% endif %}
             {% elif b.portal_url %}
               — <a href="{{ b.portal_url }}" target="_blank" rel="noopener">{{ b.detail or 'Open portal' }}</a>
             {% else %} — {{ b.detail or 'see portal' }}{% endif %}
-            {% if b.role %}<br /><span class="text-muted">{{ b.role }}</span>{% endif %}
           </li>
           {% endfor %}
         </ul>

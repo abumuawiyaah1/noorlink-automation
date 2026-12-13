@@ -12,6 +12,7 @@ from app.db.engine import get_session_factory
 from app.services.admin_business_metrics import build_business_metrics
 from app.services.admin_gdpr import AdminGdprError, delete_customer_data, export_customer_data
 from app.services.admin_provider_health import build_provider_health, run_provider_probes
+from app.services.provider_balances import wallet_rows_for_template
 
 
 class InsightsHubView(BaseView):
@@ -58,9 +59,17 @@ class InsightsHubView(BaseView):
             form = await request.form()
             if str(form.get("action")) == "probe_providers":
                 probe_result = await run_provider_probes()
-                # Prefer live probe balances over the cached metrics snapshot.
+                # Prefer live probe balances; pre-format for safe template rendering.
                 if isinstance(probe_result.get("balances"), list):
-                    metrics["provider_balances"] = probe_result["balances"]
+                    formatted = wallet_rows_for_template(probe_result["balances"])
+                    metrics["provider_balances"] = [
+                        {
+                            **row,
+                            "line": row.get("line"),
+                            "provider": row.get("provider"),
+                        }
+                        for row in formatted
+                    ]
                 providers = list(probe_result.get("providers") or providers)
 
         return await self.templates.TemplateResponse(

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+from typing import Dict, List
 
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
@@ -21,8 +23,10 @@ from app.services.admin_finance import (
 from app.services.admin_monthly_summary import send_monthly_summary_email
 from app.services.admin_daily_summary import send_daily_summary_email
 from app.services.admin_weekly_summary import send_weekly_summary_email
-from app.services.provider_balances import fetch_provider_balances
+from app.services.provider_balances import fetch_provider_balances, wallet_rows_for_template
 from app.services.stripe_mode import stripe_mode_info
+
+logger = logging.getLogger(__name__)
 
 
 class FinanceHubView(BaseView):
@@ -62,28 +66,53 @@ class FinanceHubView(BaseView):
     async def hub(self, request: Request):
         days = int(request.query_params.get("days", "30"))
         read_only = not has_role(request, (ROLE_ADMIN,))
-        summary = build_finance_snapshot_support(days=days) if read_only else build_finance_snapshot(days=days)
-        provider_balances: list = []
+        # Never block Finance page load on upstream provider APIs.
+        provider_balances: List[Dict[str, str]] = []
+
         try:
-            # Live wallet probe (Access / Zesimo / Citrus) — same source as Insights.
-            # Bound wait so a hung provider never 500s the whole Finance page.
-            provider_balances = await asyncio.wait_for(
-                fetch_provider_balances(), timeout=20
+            summary = (
+                build_finance_snapshot_support(days=days)
+                if read_only
+                else build_finance_snapshot(days=days)
             )
         except Exception as exc:
-            provider_balances = [
-                {
-                    "provider": "probe",
-                    "ok": False,
-                    "configured": True,
-                    "error": str(exc)[:200],
-                    "detail": "Wallet probe failed — page still usable",
-                }
-            ]
+            logger.exception("Finance snapshot failed")
+            summary = {
+                "revenue_cents": 0,
+                "margin_cents": 0,
+                "margin_pct": 0,
+                "order_count": 0,
+                "refunded_count": 0,
+                "affiliate_liability_cents": 0,
+                "pending_fulfillment": 0,
+                "by_country": {},
+            }
+            request.session["flash_error"] = f"Finance snapshot error: {str(exc)[:180]}"
 
         if request.method == "POST" and not read_only:
             form = await request.form()
-            if str(form.get("action")) == "send_daily":
+            action = str(form.get("action") or "")
+            if action == "probe_wallets":
+                try:
+                    raw = await asyncio.wait_for(fetch_provider_balances(), timeout=25)
+                    provider_balances = wallet_rows_for_template(raw)
+                    request.session["flash_success"] = "Provider wallets refreshed."
+                    # Keep balances in session so a GET redirect still shows them.
+                    request.session["finance_provider_balances"] = provider_balances
+                    return RedirectResponse(
+                        request.url_for("admin:finance-hub") + f"?days={days}",
+                        status_code=302,
+                    )
+                except Exception as exc:
+                    logger.warning("Finance wallet probe failed: %s", exc)
+                    request.session["flash_error"] = (
+                        f"Wallet probe failed: {str(exc)[:180]}"
+                    )
+                    return RedirectResponse(
+                        request.url_for("admin:finance-hub") + f"?days={days}",
+                        status_code=302,
+                    )
+            elif action == "send_daily":
                 result = send_daily_summary_email(force=True)
                 if result.get("sent"):
                     request.session["flash_success"] = (
@@ -93,7 +122,7 @@ class FinanceHubView(BaseView):
                     request.session["flash_error"] = (
                         result.get("error") or result.get("skipped") or "Could not send daily brief."
                     )
-            elif str(form.get("action")) == "send_weekly":
+            elif action == "send_weekly":
                 result = send_weekly_summary_email(force=True)
                 if result.get("sent"):
                     request.session["flash_success"] = (
@@ -103,7 +132,7 @@ class FinanceHubView(BaseView):
                     request.session["flash_error"] = (
                         result.get("error") or result.get("skipped") or "Could not send weekly scorecard."
                     )
-            elif str(form.get("action")) == "send_monthly":
+            elif action == "send_monthly":
                 result = send_monthly_summary_email(force=True)
                 if result.get("sent"):
                     request.session["flash_success"] = (
@@ -113,6 +142,10 @@ class FinanceHubView(BaseView):
                     request.session["flash_error"] = (
                         result.get("error") or result.get("skipped") or "Could not send monthly review."
                     )
+
+        cached = request.session.pop("finance_provider_balances", None)
+        if isinstance(cached, list):
+            provider_balances = cached
 
         return await self.templates.TemplateResponse(
             request,
