@@ -1531,6 +1531,74 @@ REGIONAL_PRODUCTS: Dict[str, Dict[str, Any]] = {
         "single_country_slug": "usa",
     },
 }
+# Path-brand retail for Umrah multi-stop cards (same ME wholesale SKUs).
+# Keys are ME template plan keys: standard=5GB, plus=10GB.
+# Keep in sync with PILGRIM_ROUTE_RETAIL in noorlink-next-new (plus→standard, premium→plus).
+PATH_BRAND_RETAIL: Dict[str, Dict[str, float]] = {
+    "saudi-morocco": {"standard": 24.99, "plus": 34.99},
+    "saudi-turkey": {"standard": 23.99, "plus": 33.99},
+    "saudi-egypt": {"standard": 22.99, "plus": 32.99},
+}
+
+PATH_BRAND_ALIASES: Dict[str, str] = {
+    "saudi-morocco": "saudi-morocco",
+    "saudi-turkey": "saudi-turkey",
+    "saudi-egypt": "saudi-egypt",
+    "saudi-plus-morocco": "saudi-morocco",
+    "saudi-plus-turkey": "saudi-turkey",
+    "saudi-plus-egypt": "saudi-egypt",
+    "umrah-morocco": "saudi-morocco",
+    "umrah-turkey": "saudi-turkey",
+    "umrah-egypt": "saudi-egypt",
+    "hajj-morocco": "saudi-morocco",
+    "hajj-turkey": "saudi-turkey",
+    "hajj-egypt": "saudi-egypt",
+}
+
+
+def resolve_path_brand_key(slug: str) -> Optional[str]:
+    """Return canonical path brand id when slug is a multi-stop pilgrimage brand."""
+    key = normalize_country_key(slug)
+    if key in PATH_BRAND_RETAIL:
+        return key
+    return PATH_BRAND_ALIASES.get(key)
+
+
+def apply_path_brand_retail(
+    rows: List[Dict[str, Any]],
+    brand_key: str,
+) -> List[Dict[str, Any]]:
+    """Stamp distinct retail prices onto ME regional rows for a path brand."""
+    retail = PATH_BRAND_RETAIL.get(brand_key)
+    if not retail or not rows:
+        return rows
+
+    updated: List[Dict[str, Any]] = []
+    for row in rows:
+        plan_id = str(row.get("id") or "")
+        plan_key = plan_id.rsplit("-", 1)[-1] if plan_id else ""
+        # ids look like regional-middle-east-standard / -plus
+        if plan_key not in retail:
+            # also accept explicit gb suffixes
+            data_gb = row.get("data_gb")
+            if data_gb == 5 and "standard" in retail:
+                plan_key = "standard"
+            elif data_gb == 10 and "plus" in retail:
+                plan_key = "plus"
+            else:
+                updated.append(row)
+                continue
+
+        price = float(retail[plan_key])
+        price_cents = int(round(price * 100))
+        next_row = dict(row)
+        next_row["price"] = price
+        next_row["override_price"] = price
+        next_row["price_cents"] = price_cents
+        updated.append(next_row)
+    return updated
+
+
 REGIONAL_ROUTE_TO_PRODUCT: Dict[str, str] = {
     "europe": "regional-europe",
     "regional-europe": "regional-europe",

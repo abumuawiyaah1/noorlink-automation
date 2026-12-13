@@ -26,11 +26,13 @@ from app.services.pricing_engine import (
     select_pricing_rule_hierarchy,
 )
 from .regional_inventory import (
+    apply_path_brand_retail,
     build_dynamic_package_payload,
     build_regional_product_rows,
     build_template_mobile_data_rows,
     get_regional_product,
     resolve_country_identity,
+    resolve_path_brand_key,
     resolve_regional_product_by_display_name,
     resolve_regional_product_slug,
 )
@@ -1541,6 +1543,11 @@ def get_plans_by_country(country_id: str) -> Dict[str, Any]:
 
     if regional_product_id:
         source_rows = build_regional_product_rows(regional_product_id)
+        path_brand = resolve_path_brand_key(normalized) or resolve_path_brand_key(
+            country_id
+        )
+        if path_brand:
+            source_rows = apply_path_brand_retail(source_rows, path_brand)
         product = get_regional_product(regional_product_id) or {}
         meta = {
             "country_name": product.get("display_name"),
