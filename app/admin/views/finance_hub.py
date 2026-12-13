@@ -100,7 +100,7 @@ class FinanceHubView(BaseView):
                     # Keep balances in session so a GET redirect still shows them.
                     request.session["finance_provider_balances"] = provider_balances
                     return RedirectResponse(
-                        request.url_for("admin:finance-hub") + f"?days={days}",
+                        f"/admin/finance?days={days}",
                         status_code=302,
                     )
                 except Exception as exc:
@@ -109,7 +109,7 @@ class FinanceHubView(BaseView):
                         f"Wallet probe failed: {str(exc)[:180]}"
                     )
                     return RedirectResponse(
-                        request.url_for("admin:finance-hub") + f"?days={days}",
+                        f"/admin/finance?days={days}",
                         status_code=302,
                     )
             elif action == "send_daily":
