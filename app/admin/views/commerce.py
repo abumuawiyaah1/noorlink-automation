@@ -101,6 +101,80 @@ class OrderAdmin(AuditedModelView, model=Order):
     ]
 
     @action(
+        name="cancel_unfulfilled_order",
+        label="Cancel unfulfilled order",
+        confirmation_message=(
+            "Mark selected order(s) as cancelled? Only use for unpaid/paid orders "
+            "with no eSIM yet (or Ads QA cleanup). Does not revoke provider SIMs."
+        ),
+        add_in_detail=True,
+        add_in_list=True,
+    )
+    async def cancel_unfulfilled_order(self, request: Request):
+        from datetime import datetime, timezone
+
+        pks = request.query_params.get("pks", "").split(",")
+        session_factory = get_session_factory()
+        if session_factory is None:
+            request.session["flash_error"] = "Database not configured."
+            return RedirectResponse(
+                request.url_for("admin:list", identity=self.identity), status_code=302
+            )
+
+        cancelled = 0
+        errors: list[str] = []
+        with session_factory() as session:
+            for pk in pks:
+                pk = pk.strip()
+                if not pk:
+                    continue
+                order = session.get(Order, uuid.UUID(pk))
+                if order is None:
+                    errors.append(f"Order {pk} not found")
+                    continue
+                if (order.status or "") == "cancelled":
+                    continue
+                if order.iccid and (order.status or "") in {"delivered", "active"}:
+                    errors.append(
+                        f"{order.order_number}: has ICCID — cancel via Ads QA cleanup "
+                        "script only if this is a test order"
+                    )
+                    continue
+                previous = order.status
+                order.status = "cancelled"
+                meta = dict(order.metadata or {}) if isinstance(order.metadata, dict) else {}
+                meta["ads_qa_cleanup"] = {
+                    "cancelled_at": datetime.now(timezone.utc).isoformat(),
+                    "reason": "admin_cancel_unfulfilled",
+                    "previous_status": previous,
+                }
+                order.metadata = meta
+                cancelled += 1
+                write_audit_log(
+                    session,
+                    admin_user_id=request.session.get("admin_user_id"),
+                    admin_username=session_username(request),
+                    action="cancel_unfulfilled_order",
+                    table_name="orders",
+                    record_id=order.order_number,
+                    new_values={"status": "cancelled", "previous_status": previous},
+                    ip_address=_client_ip(request),
+                )
+            session.commit()
+
+        if cancelled:
+            request.session["flash_success"] = f"Cancelled {cancelled} order(s)."
+        if errors:
+            request.session["flash_error"] = "; ".join(errors[:3])
+
+        referer = request.headers.get("referer")
+        if referer:
+            return RedirectResponse(referer, status_code=302)
+        return RedirectResponse(
+            request.url_for("admin:list", identity=self.identity), status_code=302
+        )
+
+    @action(
         name="resend_esim_email",
         label="Resend eSIM email",
         confirmation_message="Send the QR / activation email again to the customer?",

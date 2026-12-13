@@ -75,6 +75,19 @@ ADMIN_SCRIPTS: tuple[AdminScript, ...] = (
         category="maintenance",
         confirmation="Run maintenance tasks (excludes Insider mass send)?",
     ),
+    AdminScript(
+        key="cleanup_ads_qa",
+        title="Cleanup Ads QA (TEST-ADS-100)",
+        summary=(
+            "Disable TEST-ADS-100 and cancel Ads QA orders (ads-qa* emails / known "
+            "NL-* test numbers). Does not revoke already-provisioned eSIMs."
+        ),
+        category="maintenance",
+        confirmation=(
+            "Disable TEST-ADS-100 and cancel Ads QA test orders? "
+            "This cannot be undone from admin."
+        ),
+    ),
 )
 
 
@@ -209,6 +222,11 @@ def run_admin_script(key: str) -> Dict[str, Any]:
             result["tasks"]["install_reminders"] = {"error": str(exc)[:240]}
         result["note"] = "Insider mass-send excluded — use full cron for newsletters."
         return result
+
+    if key == "cleanup_ads_qa":
+        from app.services.ads_qa_cleanup import cleanup_ads_qa_artifacts
+
+        return cleanup_ads_qa_artifacts()
 
     raise AdminScriptError(f"Script not implemented: {key}")
 
