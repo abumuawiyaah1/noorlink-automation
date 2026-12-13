@@ -158,24 +158,22 @@ def fulfill_paid_order(order_row: Dict[str, Any]) -> Dict[str, Any]:
     except FulfillmentMapError as exc:
         _notify_failure(order_row, str(exc), context="provision_map")
         raise FulfillmentError(str(exc)) from exc
+    except FulfillmentError:
+        raise
     except Exception as exc:
-        # Surface provider wallet / API failures as fulfillment errors
+        # Always surface provider failures as FulfillmentError so admin tools and
+        # webhooks never 500 with a raw Zesimo/Access/Citrus exception.
         name = type(exc).__name__
-        message = str(exc)
-        if (
-            "Insufficient" in name
-            or "EsimAccess" in name
-            or "Citrus" in name
-            or "Citrus" in message
-        ):
-            logger.error("Provider fulfillment failed for %s: %s", order_number, exc)
+        logger.error("Provider fulfillment failed for %s: %s", order_number, exc)
+        try:
             db.merge_order_metadata(
                 order_number,
-                {"fulfillment": {"error": str(exc), "provider_error": name}},
+                {"fulfillment": {"error": str(exc)[:500], "provider_error": name}},
             )
-            _notify_failure(order_row, str(exc), context=f"provider:{name}")
-            raise FulfillmentError(str(exc)) from exc
-        raise
+        except Exception:
+            logger.exception("Could not persist fulfillment error metadata for %s", order_number)
+        _notify_failure(order_row, str(exc), context=f"provider:{name}")
+        raise FulfillmentError(str(exc)) from exc
     travel_guide = enrich_order_with_travel_assistant(order_row)
 
     _maybe_create_breakage_allowance(order_row, esim=esim)

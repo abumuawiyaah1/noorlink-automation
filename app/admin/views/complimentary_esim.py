@@ -73,12 +73,13 @@ class ComplimentaryEsimView(BaseView):
                     f"Complimentary eSIM granted — order {result['order_number']} "
                     f"emailed to {result['email']}."
                 )
-                return RedirectResponse(
-                    request.url_for("admin:complimentary-esim"),
-                    status_code=302,
-                )
+                return RedirectResponse("/admin/complimentary-esim", status_code=302)
             except AdminComplimentaryError as exc:
                 request.session["flash_error"] = str(exc)
+            except Exception as exc:
+                request.session["flash_error"] = (
+                    f"Complimentary grant failed: {str(exc)[:240]}"
+                )
 
         try:
             packages = list_grantable_packages()
