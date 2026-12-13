@@ -810,7 +810,7 @@ def create_order(
     if applied_discount <= 0 and promo_code and promo_discount_cents is not None:
         applied_discount = int(promo_discount_cents)
     if applied_discount > 0:
-        price_cents = max(1, price_cents - applied_discount)
+        price_cents = max(0, price_cents - applied_discount)
 
     payload: Dict[str, Any] = {
         "order_number": order_number,

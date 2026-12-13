@@ -47,8 +47,8 @@ def validate_promo_payload(data: Dict[str, Any], *, is_create: bool) -> Dict[str
         raise AdminPromoError("Use either percent off or fixed amount off — not both.")
     if percent is None and amount is None:
         raise AdminPromoError("Set percent off or fixed amount off (cents).")
-    if percent is not None and not (0 < percent <= 90):
-        raise AdminPromoError("Percent off must be between 1 and 90.")
+    if percent is not None and not (0 < percent <= 100):
+        raise AdminPromoError("Percent off must be between 1 and 100.")
     if amount is not None and amount <= 0:
         raise AdminPromoError("Amount off must be greater than zero.")
 
