@@ -216,6 +216,8 @@ def grant_complimentary_esim(
         raise AdminComplimentaryError(str(exc)) from exc
     except SupabaseRepositoryError as exc:
         raise AdminComplimentaryError(str(exc)) from exc
+    except Exception as exc:
+        raise AdminComplimentaryError(str(exc)) from exc
 
     return {
         "order_number": order_number,

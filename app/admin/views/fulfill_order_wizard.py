@@ -51,9 +51,11 @@ class FulfillOrderWizardView(BaseView):
                 request.session["flash_success"] = (
                     f"Order {result['order_number']} fulfilled — status is now {result['status']}."
                 )
-                return RedirectResponse(request.url_for("admin:fulfill-order"), status_code=302)
+                return RedirectResponse("/admin/fulfill-order", status_code=302)
             except AdminOperationsError as exc:
                 request.session["flash_error"] = str(exc)
+            except Exception as exc:
+                request.session["flash_error"] = f"Fulfillment failed: {str(exc)[:240]}"
 
         return await self.templates.TemplateResponse(
             request,

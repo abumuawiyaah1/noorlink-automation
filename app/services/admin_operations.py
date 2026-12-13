@@ -119,6 +119,8 @@ def manual_fulfill_order(*, order_number: str, paid_only: bool = False) -> Dict[
             result = fulfill_paid_order(row)
         except FulfillmentError as exc:
             raise AdminOperationsError(str(exc)) from exc
+        except Exception as exc:
+            raise AdminOperationsError(str(exc)) from exc
     else:
         if status in ("delivered", "active") and row.get("qr_code_url"):
             raise AdminOperationsError(
@@ -127,6 +129,8 @@ def manual_fulfill_order(*, order_number: str, paid_only: bool = False) -> Dict[
         try:
             result = process_paid_order(order_number=normalized)
         except FulfillmentError as exc:
+            raise AdminOperationsError(str(exc)) from exc
+        except Exception as exc:
             raise AdminOperationsError(str(exc)) from exc
 
     if not result:
