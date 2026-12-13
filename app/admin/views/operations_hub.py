@@ -75,6 +75,10 @@ class OperationsHubView(BaseView):
                     request.session["flash_success"] = f"Script '{script_key}' completed."
                 except AdminScriptError as exc:
                     request.session["flash_error"] = str(exc)
+                except Exception as exc:
+                    request.session["flash_error"] = (
+                        f"Script '{script_key}' failed: {str(exc)[:200]}"
+                    )
 
         summary = get_operations_summary()
         role = session_role(request)

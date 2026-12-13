@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 from sqladmin import BaseView, expose
@@ -64,9 +66,20 @@ class FinanceHubView(BaseView):
         provider_balances: list = []
         try:
             # Live wallet probe (Access / Zesimo / Citrus) — same source as Insights.
-            provider_balances = await fetch_provider_balances()
-        except Exception:
-            provider_balances = []
+            # Bound wait so a hung provider never 500s the whole Finance page.
+            provider_balances = await asyncio.wait_for(
+                fetch_provider_balances(), timeout=20
+            )
+        except Exception as exc:
+            provider_balances = [
+                {
+                    "provider": "probe",
+                    "ok": False,
+                    "configured": True,
+                    "error": str(exc)[:200],
+                    "detail": "Wallet probe failed — page still usable",
+                }
+            ]
 
         if request.method == "POST" and not read_only:
             form = await request.form()
