@@ -29,8 +29,8 @@
         <ul class="small mb-0">
           {% for b in metrics.provider_balances %}
           <li><strong>{{ b.provider }}</strong>
-            {% if b.balance_usd is not none %} — ${{ "%.2f"|format(b.balance_usd|float) }}
-              {% if b.ok == true %}<span class="text-success"> live</span>{% endif %}
+            {% if b.balance_usd is number %} — ${{ "%.2f"|format(b.balance_usd) }}
+              {% if b.ok %}<span class="text-success"> live</span>{% endif %}
             {% elif b.ok == false %} — <span class="text-danger">error</span>
               {% if b.error %}<br /><span class="text-muted">{{ b.error }}</span>{% endif %}
             {% elif b.portal_url %}

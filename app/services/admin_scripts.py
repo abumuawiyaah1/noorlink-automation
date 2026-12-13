@@ -177,11 +177,18 @@ def run_admin_script(key: str) -> Dict[str, Any]:
     if key == "provider_wallet_probe":
         from app.services.admin_provider_health import run_provider_probes
 
-        loop = asyncio.new_event_loop()
+        def _run_probe() -> Dict[str, Any]:
+            return asyncio.run(run_provider_probes())
+
         try:
-            return loop.run_until_complete(run_provider_probes())
-        finally:
-            loop.close()
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return _run_probe()
+
+        import concurrent.futures
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(_run_probe).result(timeout=45)
 
     if key == "expire_promos":
         count = expire_finished_promos()
