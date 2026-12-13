@@ -270,6 +270,29 @@ def _prepare_checkout_pricing(body: CheckoutSessionRequest):
     return catalog_price, pricing
 
 
+def _reject_paid_rail_for_complimentary(pricing) -> None:
+    """Apple Pay / PayPal cannot charge $0 — complimentary orders use /checkout/session."""
+    if int(getattr(pricing, "final_cents", 0) or 0) <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "This promo makes the order free. Use Pay with card — "
+                "you will not be charged."
+            ),
+        )
+
+
+def _complimentary_success_url(*, order_number: str, email: str) -> str:
+    settings = get_settings()
+    base = settings.app_url.rstrip("/")
+    return (
+        f"{base}/success"
+        f"?orderId={quote(order_number)}"
+        f"&email={quote(email)}"
+        f"&price=0"
+    )
+
+
 def _checkout_attribution_metadata(body: CheckoutSessionRequest) -> Optional[dict]:
     from app.services.order_attribution import clean_attribution_payload
 
@@ -1870,6 +1893,7 @@ async def paypal_create_order(body: CheckoutSessionRequest):
         )
 
     catalog_price, pricing = _prepare_checkout_pricing(body)
+    _reject_paid_rail_for_complimentary(pricing)
     from app.services.affiliates import affiliate_metadata_patch
 
     promo = pricing.promo
@@ -2094,6 +2118,7 @@ async def checkout_payment_intent(body: CheckoutSessionRequest):
             detail="Gift orders use secure card checkout. Please use the gift form.",
         )
     catalog_price, pricing = _prepare_checkout_pricing(body)
+    _reject_paid_rail_for_complimentary(pricing)
     from app.services.affiliates import affiliate_metadata_patch
 
     promo = pricing.promo
@@ -2254,6 +2279,75 @@ async def checkout_session(body: CheckoutSessionRequest):
 
     order = created.order
     amount_cents = int(round(order.price * 100))
+
+    # 100% promo → skip Stripe, mark paid, fulfill, send buyer to /success.
+    if amount_cents <= 0:
+        if body.is_gift:
+            raise HTTPException(
+                status_code=400,
+                detail="Gift orders cannot use a complimentary promo.",
+            )
+        if _is_pending_checkout_email(buyer_email):
+            raise HTTPException(
+                status_code=400,
+                detail="Email is required for complimentary checkout.",
+            )
+        try:
+            db.merge_order_metadata(
+                order.order_number,
+                {
+                    "checkout": {
+                        "mode": "complimentary_promo",
+                        "promo_code": promo.code if promo else None,
+                    }
+                },
+            )
+            process_paid_order(order_number=order.order_number)
+        except FulfillmentError as exc:
+            logger.error(
+                "Complimentary promo fulfillment failed for %s: %s",
+                order.order_number,
+                exc,
+            )
+            try:
+                notify_fulfillment_failure(
+                    order_number=order.order_number,
+                    email=buyer_email,
+                    country=str(order.country or ""),
+                    package_name=str(order.package_name or "Travel eSIM"),
+                    error=str(exc),
+                    context="complimentary_promo_checkout",
+                    order_status="paid",
+                )
+            except Exception:
+                logger.exception(
+                    "Ops alert failed after complimentary promo for %s",
+                    order.order_number,
+                )
+            # Still send buyer to success; order is paid and ops can re-fulfill.
+        except db.SupabaseRepositoryError as exc:
+            raise _db_error(exc) from exc
+
+        return CheckoutSessionResponse(
+            success=True,
+            session_id=None,
+            checkout_url=_complimentary_success_url(
+                order_number=order.order_number,
+                email=buyer_email,
+            ),
+            order_id=order.order_number,
+            message="Complimentary order confirmed. Redirecting to success.",
+            email_sent=False,
+            email_error=None,
+            discount_amount=(
+                round(pricing.discount_cents / 100.0, 2)
+                if pricing.discount_cents
+                else None
+            ),
+            final_price=0.0,
+            promo_code=promo_code_value if promo else None,
+            affiliate_ref=pricing.affiliate.code if pricing.affiliate else None,
+        )
 
     try:
         session = create_stripe_checkout_session(

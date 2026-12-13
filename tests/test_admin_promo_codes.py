@@ -33,6 +33,36 @@ def test_validate_percent_promo():
     assert data["amount_off_cents"] is None
 
 
+def test_validate_allows_100_percent_promo():
+    data = validate_promo_payload(
+        {
+            "code": "TEST-ADS-100",
+            "label": "Ads Purchase QA",
+            "percent_off": 100,
+            "amount_off_cents": None,
+            "starts_at": "2026-01-01T00:00:00+00:00",
+            "ends_at": "2026-12-31T23:59:59+00:00",
+            "min_order_cents": 0,
+        },
+        is_create=True,
+    )
+    assert data["percent_off"] == 100
+
+
+def test_validate_rejects_over_100_percent():
+    with pytest.raises(AdminPromoError, match="1 and 100"):
+        validate_promo_payload(
+            {
+                "code": "TOO-MUCH",
+                "percent_off": 101,
+                "amount_off_cents": None,
+                "starts_at": "2026-01-01T00:00:00+00:00",
+                "ends_at": "2026-12-31T23:59:59+00:00",
+            },
+            is_create=True,
+        )
+
+
 def test_validate_rejects_both_discount_types():
     with pytest.raises(AdminPromoError, match="either percent"):
         validate_promo_payload(

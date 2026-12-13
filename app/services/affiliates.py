@@ -261,7 +261,7 @@ def prepare_checkout_discounts(
         # Still attribute affiliate when valid (best-discount rule).
         chosen_affiliate = affiliate if affiliate and not affiliate.self_referral_blocked else None
 
-    final_cents = max(1, subtotal_cents - discount_cents)
+    final_cents = max(0, subtotal_cents - discount_cents)
     return CheckoutDiscountResult(
         subtotal_cents=subtotal_cents,
         discount_cents=discount_cents,

@@ -62,7 +62,8 @@ def compute_discount_cents(row: Dict[str, Any], subtotal_cents: int) -> int:
     else:
         raise PromoCodeError("This promotion is misconfigured.")
 
-    discount = max(0, min(discount, subtotal_cents - 1))
+    # Allow full wipe for 100% / amount-off >= subtotal (complimentary QA + grants).
+    discount = max(0, min(discount, subtotal_cents))
     if discount <= 0:
         raise PromoCodeError("This code does not apply to this order.")
     return discount
