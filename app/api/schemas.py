@@ -102,6 +102,7 @@ OrderStatus = Literal[
     "expired",
     "refunded",
     "failed",
+    "cancelled",
 ]
 
 

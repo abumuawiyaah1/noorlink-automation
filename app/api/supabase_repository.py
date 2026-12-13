@@ -108,6 +108,7 @@ def _row_to_order(row: Dict[str, Any]) -> Order:
         "expired",
         "refunded",
         "failed",
+        "cancelled",
     ):
         status = "pending"
 
