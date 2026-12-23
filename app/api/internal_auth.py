@@ -50,12 +50,13 @@ def require_internal_in_production(
             ip_address = request.client.host
         from app.services.security_threats import log_security_event
 
+        path = str(request.url.path)
         log_security_event(
             threat_type="internal_unauthorized",
             source="internal_api",
-            message="Unauthorized access to protected internal route",
-            severity="warning",
+            message=f"Unauthorized internal route: {path}",
+            severity="info",
             ip_address=ip_address,
-            details={"path": str(request.url.path)},
+            details={"path": path, "method": request.method},
         )
         raise HTTPException(status_code=401, detail="Unauthorized.")

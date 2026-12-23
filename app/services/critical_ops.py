@@ -20,6 +20,7 @@ CRITICAL_EVENT_TYPES = frozenset(
         "fulfillment_failed",
         "payment_intent_failed",
         "topup_checkout_failed",
+        "topup_payment_intent_failed",
     }
 )
 
@@ -84,7 +85,14 @@ def is_critical_row(row: Dict[str, Any]) -> bool:
     event_type = str(row.get("event_type") or "")
     if severity in CRITICAL_SEVERITIES:
         return True
-    return event_type in CRITICAL_EVENT_TYPES or event_type.startswith("security_")
+    if event_type in CRITICAL_EVENT_TYPES:
+        return True
+    if event_type.startswith("security_"):
+        # Missing CRON bearer on internal/debug routes — usually bots or probes, not an outage.
+        if event_type == "security_internal_unauthorized":
+            return severity in CRITICAL_SEVERITIES
+        return True
+    return False
 
 
 def _parse_created_at(value: Any) -> Optional[datetime]:
