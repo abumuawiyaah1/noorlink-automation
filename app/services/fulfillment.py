@@ -52,14 +52,17 @@ def _notify_failure(order_row: Dict[str, Any], error: str, *, context: str) -> N
     except Exception:
         logger.exception("Ops alert failed for order %s", order_number)
 
-    from app.services.ops_event_log import log_ops_event
+    from app.services.critical_ops import report_critical_event
 
-    log_ops_event(
+    # Log to Critical logs stream; email/Slack already sent via notify_fulfillment_failure.
+    report_critical_event(
         event_type="fulfillment_failed",
         source=context,
-        severity="error",
-        order_number=order_number or None,
         message=error[:500],
+        order_number=order_number or None,
+        details={"context": context},
+        notify=False,
+        title=f"Fulfillment failed — {order_number}" if order_number else "Fulfillment failed",
     )
 
 

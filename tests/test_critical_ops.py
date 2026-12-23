@@ -16,6 +16,12 @@ def test_is_critical_row_by_severity_and_type():
     assert is_critical_row({"severity": "info", "event_type": "checkout_failed"})
     assert is_critical_row({"severity": "warning", "event_type": "security_login_failed"})
     assert not is_critical_row({"severity": "info", "event_type": "fulfillment_success"})
+    assert not is_critical_row(
+        {"severity": "info", "event_type": "security_internal_unauthorized"}
+    )
+    assert is_critical_row(
+        {"severity": "error", "event_type": "security_internal_unauthorized"}
+    )
 
 
 @patch("app.services.critical_ops.notify_critical_ops")

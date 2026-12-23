@@ -76,7 +76,13 @@
   var meta = document.getElementById("nl-stream-meta");
   if (!tbody) return;
   var live = {{ 'true' if live else 'false' }};
-  if (!live) return;
+  var params = new URLSearchParams(window.location.search);
+  var criticalStreamOnly =
+    live &&
+    (params.get("view") === "critical" ||
+      params.get("severity") === "critical" ||
+      (!params.get("severity") && !params.get("type") && !params.get("order")));
+  if (!criticalStreamOnly) return;
 
   function esc(s) {
     return String(s == null ? "" : s)
