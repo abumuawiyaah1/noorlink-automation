@@ -14,6 +14,7 @@ def clean_attribution_payload(raw: Optional[Dict[str, Any]]) -> Optional[Dict[st
         "utm_campaign",
         "utm_content",
         "utm_term",
+        "gclid",
         "landing_path",
         "referrer",
     )

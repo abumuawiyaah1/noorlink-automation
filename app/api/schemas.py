@@ -166,6 +166,7 @@ class CheckoutAttribution(BaseModel):
     utm_campaign: Optional[str] = Field(None, alias="utmCampaign", max_length=120)
     utm_content: Optional[str] = Field(None, alias="utmContent", max_length=120)
     utm_term: Optional[str] = Field(None, alias="utmTerm", max_length=120)
+    gclid: Optional[str] = Field(None, max_length=120)
     landing_path: Optional[str] = Field(None, alias="landingPath", max_length=240)
     referrer: Optional[str] = Field(None, max_length=240)
 
