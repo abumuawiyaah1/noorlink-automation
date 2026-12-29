@@ -19,6 +19,26 @@
   <div class="nl-wizard-panel">
     <h2 class="h5">{{ context.order_number }} <span class="badge bg-secondary">{{ context.status }}</span></h2>
     <p class="mb-2">{{ context.email }} · {{ context.country }} · {{ context.package_name }}</p>
+    {% if context.traffic_channel or context.promo_code or context.attribution %}
+    <div class="mb-3 p-3" style="background:#F3F7F7;border-radius:10px;">
+      <strong>Marketing</strong><br />
+      Channel: {{ context.traffic_channel or '—' }}
+      {% if context.promo_code %}<br />Promo: {{ context.promo_code }}{% endif %}
+      {% if context.attribution %}
+        <br /><span class="text-muted">landing_path:</span> {{ context.attribution.get('landing_path') or '—' }}
+        {% if context.attribution.get('utm_source') %}
+          <br /><span class="text-muted">utm:</span>
+          {{ context.attribution.get('utm_source') }}/{{ context.attribution.get('utm_medium') or '—' }}
+          {% if context.attribution.get('utm_campaign') %} · campaign {{ context.attribution.get('utm_campaign') }}{% endif %}
+          {% if context.attribution.get('utm_content') %} · content {{ context.attribution.get('utm_content') }}{% endif %}
+        {% endif %}
+        {% if context.attribution.get('referrer') %}
+          <br /><span class="text-muted">referrer:</span> {{ context.attribution.get('referrer') }}
+        {% endif %}
+      {% endif %}
+    </div>
+    {% endif %}
+
     <p class="mb-3">
       Order (settlement): {{ context.currency or 'USD' }} {{ '%.2f'|format((context.amount_cents or 0) / 100) }}
       {% if context.customer_paid_amount_cents is not none and context.customer_paid_currency %}

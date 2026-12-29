@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from app.api import supabase_repository as db
+from app.services.admin_report_core import traffic_label
 from app.services.expiry_reminders import preview_reminder_status
 
 
@@ -33,6 +34,8 @@ def build_order_context(*, order_number: str) -> Dict[str, Any]:
     reminders = metadata.get("reminders") if isinstance(metadata.get("reminders"), dict) else {}
     simbase = metadata.get("simbase") if isinstance(metadata.get("simbase"), dict) else {}
     complimentary = metadata.get("complimentary") if isinstance(metadata.get("complimentary"), dict) else {}
+    attribution = metadata.get("attribution") if isinstance(metadata.get("attribution"), dict) else {}
+    promo_meta = metadata.get("promo") if isinstance(metadata.get("promo"), dict) else {}
     stripe_payment = (
         metadata.get("stripe_payment")
         if isinstance(metadata.get("stripe_payment"), dict)
@@ -73,9 +76,20 @@ def build_order_context(*, order_number: str) -> Dict[str, Any]:
     except Exception:
         reminder_preview = {}
 
+    # SQLAlchemy Order for traffic_label (same rules as daily reports).
+    order_like = type(
+        "_OrderLike",
+        (),
+        {"metadata_": metadata},
+    )()
+    channel = traffic_label(order_like)
+
     return {
         "order_number": normalized,
         "status": row.get("status"),
+        "traffic_channel": channel,
+        "promo_code": promo_meta.get("code"),
+        "attribution": attribution or None,
         "email": row.get("email"),
         "country": row.get("country"),
         "package_name": row.get("package_name"),
