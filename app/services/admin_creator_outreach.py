@@ -47,6 +47,7 @@ STATUSES = [
 
 PLATFORMS = [
     ("instagram", "Instagram"),
+    ("x", "X"),
     ("tiktok", "TikTok"),
     ("youtube", "YouTube"),
     ("email", "Email"),

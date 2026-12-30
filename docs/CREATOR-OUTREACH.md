@@ -26,6 +26,7 @@ Tips:
 1. Run migrations:
    - `supabase/migrations/20260905000000_creator_outreach_contacts.sql`
    - `supabase/migrations/20261230140000_creator_outreach_competitor_vetting.sql`
+   - `supabase/migrations/20261230150000_creator_outreach_platform_x.sql`
 2. Confirm Railway has Resend configured (same as order emails).
 3. Open Creator outreach once → policy row seeds automatically; use **Refresh competitor policy from code** after deploys that change brand lists.
 
