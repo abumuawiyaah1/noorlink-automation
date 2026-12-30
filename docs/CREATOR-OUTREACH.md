@@ -17,12 +17,16 @@ Staff CRM for DIY Umrah / Muslim travel creators: contacts, premade pitches, and
 
 Tips:
 - Keep notes short (what they asked for, code you offered).
+- **Before any gifted eSIM:** vet for Holafly/Airalo/etc. — see noorlink-next `docs/CREATOR-VETTING.md` and `lib/outreach-vetting.ts`.
 - Prefer gifted eSIM + a small affiliate % over cash sponsorships for micro creators.
 - Search Help → tag **outreach** for the short how-to.
 
 ## Setup (admin / engineering — one time)
 
-1. Run migration: `supabase/migrations/20260905000000_creator_outreach_contacts.sql`
+1. Run migrations:
+   - `supabase/migrations/20260905000000_creator_outreach_contacts.sql`
+   - `supabase/migrations/20261230140000_creator_outreach_competitor_vetting.sql`
 2. Confirm Railway has Resend configured (same as order emails).
+3. Open Creator outreach once → policy row seeds automatically; use **Refresh competitor policy from code** after deploys that change brand lists.
 
 Prefer this admin hub over the temporary website page at `/team/outreach`.
