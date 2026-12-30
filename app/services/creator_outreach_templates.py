@@ -23,7 +23,7 @@ OUTREACH_TEMPLATES: List[OutreachTemplate] = [
     OutreachTemplate(
         id="gifted_collab",
         label="Gifted eSIM + affiliate code",
-        description="First outreach — free KSA pass + commission.",
+        description="First outreach — free KSA pass + commission. Only after competitor_vet clear.",
         subject="Gifted KSA eSIM + custom code for your followers",
         eyebrow="Creator partnership",
         title="A free Saudi eSIM for your next trip",

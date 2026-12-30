@@ -17,9 +17,14 @@ from app.services.admin_creator_outreach import (
     hub_context,
     list_contacts,
     prepare_template_preview,
+    refresh_competitor_policy_from_code,
     seed_contacts_if_empty,
     send_branded_outreach_email,
     update_contact,
+)
+from app.services.creator_outreach_vetting import (
+    GIFTED_OUTREACH_TEMPLATE_IDS,
+    can_offer_gifted_esim_for_contact,
 )
 
 
@@ -96,6 +101,15 @@ class CreatorOutreachHubView(BaseView):
                         request.url_for("admin:creator-outreach-hub"), status_code=302
                     )
 
+                if action == "refresh_vet_policy":
+                    refresh_competitor_policy_from_code()
+                    request.session["flash_success"] = (
+                        "Competitor eSIM policy refreshed from code defaults."
+                    )
+                    return RedirectResponse(
+                        request.url_for("admin:creator-outreach-hub"), status_code=302
+                    )
+
                 if action == "send":
                     if not selected_id:
                         raise CreatorOutreachError("Select a contact before sending.")
@@ -124,6 +138,7 @@ class CreatorOutreachHubView(BaseView):
                         cta_label=preview["cta_label"],
                         actor=actor,
                         mark_messaged=True,
+                        template_id=template_id,
                     )
                     _audit(
                         request,
@@ -194,6 +209,15 @@ class CreatorOutreachHubView(BaseView):
         )
 
         ctx = hub_context()
+        policy = ctx.get("competitor_policy") or {}
+        gift_check = None
+        gift_send_blocked = False
+        if selected:
+            gift_check = can_offer_gifted_esim_for_contact(selected, policy)
+            gift_send_blocked = (
+                template_id in GIFTED_OUTREACH_TEMPLATE_IDS and not gift_check["ok"]
+            )
+
         return await self.templates.TemplateResponse(
             request,
             "creator_outreach_hub.html",
@@ -201,6 +225,8 @@ class CreatorOutreachHubView(BaseView):
                 **ctx,
                 "contacts": contacts,
                 "selected": selected,
+                "gift_check": gift_check,
+                "gift_send_blocked": gift_send_blocked,
                 "selected_id": selected_id,
                 "is_new": is_new,
                 "filter_status": status_filter,
@@ -229,6 +255,10 @@ def _form_contact_payload(form) -> dict:
         "notes": str(form.get("notes") or ""),
         "contacted_at": str(form.get("contacted_at") or ""),
         "replied_at": str(form.get("replied_at") or ""),
+        "competitor_vet": str(form.get("competitor_vet") or "unknown"),
+        "competitor_vet_at": str(form.get("competitor_vet_at") or ""),
+        "competitor_vet_evidence": str(form.get("competitor_vet_evidence") or ""),
+        "competitor_brands_found": str(form.get("competitor_brands_found") or ""),
     }
 
 

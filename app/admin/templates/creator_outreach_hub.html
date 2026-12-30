@@ -5,8 +5,13 @@
   <h1 class="h3 mb-2">Creator outreach</h1>
   <p class="text-muted mb-3">
     Databank for DIY Umrah / Muslim travel creators — handles, links, premade messages,
-    and branded NoorLink emails (uses the same Resend + brand chrome as order mail).
+    and branded NoorLink emails. Vet <strong>all</strong> rival travel eSIM brands before gifting
+    (Holafly, Airalo, Nomad, Saily, Ubigi, GigSky, Maya, Yesim, Jetpac, AloSIM, …).
   </p>
+  <form method="post" class="mb-3">
+    <input type="hidden" name="action" value="refresh_vet_policy" />
+    <button type="submit" class="btn btn-sm btn-outline-secondary">Refresh competitor policy from code</button>
+  </form>
 
   {% if flash_success %}<div class="alert alert-success">{{ flash_success }}</div>{% endif %}
   {% if flash_error %}<div class="alert alert-danger">{{ flash_error }}</div>{% endif %}
@@ -123,6 +128,49 @@
               <label class="form-label" for="replied_at">Replied date</label>
               <input class="form-control" id="replied_at" name="replied_at" type="date" value="{{ selected.replied_at if selected else '' }}" />
             </div>
+            {% if selected or is_new %}
+            <div class="col-12">
+              <div class="border rounded p-3 bg-light">
+                <h3 class="h6 mb-2">Competitor eSIM vet (stored in Postgres)</h3>
+                {% if gift_check %}
+                <p class="small mb-2">
+                  <span class="badge {% if gift_check.ok %}bg-success{% elif gift_check.risk == 'blocked' %}bg-danger{% else %}bg-warning text-dark{% endif %}">
+                    {{ gift_check.risk }}{% if gift_check.ok %} · gift OK{% else %} · vet before gift{% endif %}
+                  </span>
+                  {{ gift_check.message }}
+                </p>
+                {% endif %}
+                {% if competitor_policy %}
+                <p class="small text-muted mb-2">
+                  <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigator.clipboard.writeText('{{ competitor_policy.ig_search_line_short }}')">Copy IG search</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigator.clipboard.writeText('{{ competitor_policy.blog_search_terms }}')">Copy blog Find list</button>
+                </p>
+                {% endif %}
+                <div class="row g-2">
+                  <div class="col-md-6">
+                    <label class="form-label" for="competitor_vet">Vet status</label>
+                    <select class="form-select" id="competitor_vet" name="competitor_vet">
+                      {% for code, label in competitor_vet_risks %}
+                      <option value="{{ code }}" {% if (selected.competitor_vet if selected else 'unknown') == code %}selected{% endif %}>{{ label }}</option>
+                      {% endfor %}
+                    </select>
+                  </div>
+                  <div class="col-md-6">
+                    <label class="form-label" for="competitor_vet_at">Vetted on</label>
+                    <input class="form-control" id="competitor_vet_at" name="competitor_vet_at" type="date" value="{{ selected.competitor_vet_at if selected else '' }}" />
+                  </div>
+                  <div class="col-12">
+                    <label class="form-label" for="competitor_vet_evidence">Evidence</label>
+                    <textarea class="form-control" id="competitor_vet_evidence" name="competitor_vet_evidence" rows="2">{{ selected.competitor_vet_evidence if selected else '' }}</textarea>
+                  </div>
+                  <div class="col-12">
+                    <label class="form-label" for="competitor_brands_found">Rival brands found (comma-separated)</label>
+                    <input class="form-control" id="competitor_brands_found" name="competitor_brands_found" value="{% if selected and selected.competitor_brands_found %}{{ selected.competitor_brands_found | join(', ') }}{% endif %}" placeholder="holafly, airalo" />
+                  </div>
+                </div>
+              </div>
+            </div>
+            {% endif %}
             <div class="col-12">
               <label class="form-label" for="notes">Notes</label>
               <textarea class="form-control" id="notes" name="notes" rows="2">{{ selected.notes if selected else '' }}</textarea>
@@ -196,6 +244,16 @@
           <input type="hidden" name="message_sent" value="{{ selected.message_sent }}" />
           <input type="hidden" name="contacted_at" value="{{ selected.contacted_at }}" />
           <input type="hidden" name="replied_at" value="{{ selected.replied_at }}" />
+          <input type="hidden" name="competitor_vet" value="{{ selected.competitor_vet }}" />
+          <input type="hidden" name="competitor_vet_at" value="{{ selected.competitor_vet_at }}" />
+          <input type="hidden" name="competitor_vet_evidence" value="{{ selected.competitor_vet_evidence }}" />
+          <input type="hidden" name="competitor_brands_found" value="{% if selected.competitor_brands_found %}{{ selected.competitor_brands_found | join(', ') }}{% endif %}" />
+
+          {% if gift_send_blocked and gift_check %}
+          <div class="alert alert-warning small">
+            Gifted email blocked ({{ gift_check.risk }}): {{ gift_check.message }}
+          </div>
+          {% endif %}
 
           <div class="mb-2">
             <label class="form-label" for="send_email">Send to</label>
@@ -210,7 +268,7 @@
             <textarea class="form-control" id="email_body" name="email_body" rows="10" required>{{ email_body }}</textarea>
           </div>
           <div class="d-flex flex-wrap gap-2">
-            <button type="submit" class="btn btn-primary">Send branded email</button>
+            <button type="submit" class="btn btn-primary" {% if gift_send_blocked %}disabled{% endif %}>Send branded email</button>
             <button type="button" class="btn btn-outline-secondary" onclick="navigator.clipboard.writeText(document.getElementById('email_body').value)">Copy for DM</button>
           </div>
         </form>

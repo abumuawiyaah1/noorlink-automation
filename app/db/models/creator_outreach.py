@@ -5,7 +5,7 @@ from datetime import date, datetime
 from typing import Optional
 
 from sqlalchemy import Date, DateTime, String, Text, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
@@ -30,6 +30,12 @@ class CreatorOutreachContact(Base):
     replied_at: Mapped[Optional[date]] = mapped_column(Date)
     last_email_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     last_email_subject: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    competitor_vet: Mapped[str] = mapped_column(Text, nullable=False, default="unknown")
+    competitor_vet_at: Mapped[Optional[date]] = mapped_column(Date)
+    competitor_vet_evidence: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    competitor_brands_found: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, server_default="{}"
+    )
     created_by: Mapped[str] = mapped_column(Text, nullable=False, default="")
     updated_by: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(

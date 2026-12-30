@@ -13,11 +13,23 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.db.engine import get_session_factory
 from app.db.models.creator_outreach import CreatorOutreachContact
+from app.services.creator_outreach_policy import (
+    ensure_competitor_policy,
+    get_competitor_policy_standalone,
+    refresh_competitor_policy,
+)
 from app.services.creator_outreach_templates import (
     OUTREACH_TEMPLATES,
     fill_template,
     get_template,
     templates_as_dicts,
+)
+from app.services.creator_outreach_vetting import (
+    COMPETITOR_VET_LABELS,
+    GIFTED_OUTREACH_TEMPLATE_IDS,
+    assert_gifted_outreach_allowed,
+    can_offer_gifted_esim_for_contact,
+    scan_text_for_competitor_brands,
 )
 from app.services.email_brand import PRIMARY, TEXT, cta_button, wrap_branded_email
 from app.services.email_service import EmailDeliveryError, send_email
@@ -52,23 +64,32 @@ STATUS_LABELS = dict(STATUSES)
 PLATFORM_LABELS = dict(PLATFORMS)
 WAVE_LABELS = dict(WAVES)
 
-SEED_CONTACTS: List[Dict[str, str]] = [
+SEED_CONTACTS: List[Dict[str, Any]] = [
     {
         "name": "Saffiyah",
         "handle": "@saffiyah.travels",
         "platform": "instagram",
         "profile_url": "https://www.instagram.com/saffiyah.travels/",
         "wave": "1",
-        "notes": "Solo Muslim travel + Umrah tips; nano-tier.",
+        "status": "messaged",
+        "notes": "IG DM Dec 2025 — gift on reply.",
+        "competitor_vet": "clear",
+        "competitor_vet_at": "2025-12-30",
+        "competitor_vet_evidence": "No rival travel-eSIM promo Dec 2025.",
     },
     {
-        "name": "Naima Begum",
+        "name": "Juber / Muslims Go Travel",
         "handle": "@muslimsgotravel",
+        "email": "contact@muslimsgotravel.com",
         "platform": "instagram",
         "profile_url": "https://www.instagram.com/muslimsgotravel/",
         "content_url": "https://muslimsgotravel.com/",
         "wave": "1",
-        "notes": "Budget/halal travel; group trips = possible group codes.",
+        "status": "messaged",
+        "notes": "Email Sep 2025 + IG DM Dec 2025.",
+        "competitor_vet": "clear",
+        "competitor_vet_at": "2025-12-30",
+        "competitor_vet_evidence": "No rival travel-eSIM promo on profile Dec 2025.",
     },
     {
         "name": "Hadia",
@@ -147,7 +168,12 @@ SEED_CONTACTS: List[Dict[str, str]] = [
         "profile_url": "https://www.instagram.com/muslimtravelgirl/",
         "content_url": "https://muslimtravelgirl.com/",
         "wave": "3",
-        "notes": "DIY Umrah authority — contact after early Wave 1 wins.",
+        "notes": "No gifted eSIM — Holafly affiliate. Comment-only OK.",
+        "status": "closed",
+        "competitor_vet": "blocked",
+        "competitor_vet_at": "2025-12-30",
+        "competitor_vet_evidence": "Holafly affiliate on muslimtravelgirl.com Umrah guide.",
+        "competitor_brands_found": ["holafly"],
     },
 ]
 
@@ -161,6 +187,24 @@ def _session_factory():
     if factory is None:
         raise CreatorOutreachError("Database is not configured.")
     return factory
+
+
+def _parse_competitor_vet(value: str | None) -> str:
+    raw = (value or "unknown").strip().lower()
+    if raw in {"clear", "unknown", "caution", "blocked"}:
+        return raw
+    return "unknown"
+
+
+def _parse_brands_found(value: Any) -> List[str]:
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return [str(v).strip() for v in value if str(v).strip()]
+    text = str(value).strip()
+    if not text:
+        return []
+    return [part.strip() for part in text.split(",") if part.strip()]
 
 
 def _parse_date(value: str | None) -> Optional[date]:
@@ -194,6 +238,15 @@ def _contact_dict(row: CreatorOutreachContact) -> Dict[str, Any]:
         "replied_at": row.replied_at.isoformat() if row.replied_at else "",
         "last_email_at": row.last_email_at.isoformat() if row.last_email_at else "",
         "last_email_subject": row.last_email_subject or "",
+        "competitor_vet": row.competitor_vet or "unknown",
+        "competitor_vet_label": COMPETITOR_VET_LABELS.get(
+            row.competitor_vet or "unknown", row.competitor_vet or "unknown"
+        ),
+        "competitor_vet_at": (
+            row.competitor_vet_at.isoformat() if row.competitor_vet_at else ""
+        ),
+        "competitor_vet_evidence": row.competitor_vet_evidence or "",
+        "competitor_brands_found": list(row.competitor_brands_found or []),
         "updated_at": row.updated_at.isoformat() if row.updated_at else "",
     }
 
@@ -253,6 +306,12 @@ def create_contact(data: Dict[str, Any], *, actor: str) -> Dict[str, Any]:
             notes=str(data.get("notes") or ""),
             contacted_at=_parse_date(str(data.get("contacted_at") or "")),
             replied_at=_parse_date(str(data.get("replied_at") or "")),
+            competitor_vet=_parse_competitor_vet(str(data.get("competitor_vet") or "")),
+            competitor_vet_at=_parse_date(str(data.get("competitor_vet_at") or "")),
+            competitor_vet_evidence=str(data.get("competitor_vet_evidence") or ""),
+            competitor_brands_found=_parse_brands_found(
+                data.get("competitor_brands_found")
+            ),
             created_by=actor or "",
             updated_by=actor or "",
         )
@@ -301,6 +360,16 @@ def update_contact(contact_id: str, data: Dict[str, Any], *, actor: str) -> Dict
             row.contacted_at = _parse_date(str(data.get("contacted_at") or ""))
         if "replied_at" in data:
             row.replied_at = _parse_date(str(data.get("replied_at") or ""))
+        if "competitor_vet" in data:
+            row.competitor_vet = _parse_competitor_vet(str(data.get("competitor_vet")))
+        if "competitor_vet_at" in data:
+            row.competitor_vet_at = _parse_date(str(data.get("competitor_vet_at") or ""))
+        if "competitor_vet_evidence" in data:
+            row.competitor_vet_evidence = str(data.get("competitor_vet_evidence") or "")
+        if "competitor_brands_found" in data:
+            row.competitor_brands_found = _parse_brands_found(
+                data.get("competitor_brands_found")
+            )
         row.updated_by = actor or ""
         row.updated_at = datetime.now(timezone.utc)
         session.commit()
@@ -325,9 +394,11 @@ def delete_contact(contact_id: str) -> None:
 def seed_contacts_if_empty(*, actor: str = "system") -> Dict[str, Any]:
     factory = _session_factory()
     with factory() as session:
+        ensure_competitor_policy(session)
         count = session.scalar(select(CreatorOutreachContact.id).limit(1))
         if count is not None:
             total = len(list(session.scalars(select(CreatorOutreachContact)).all()))
+            session.commit()
             return {"seeded": False, "count": total}
         for item in SEED_CONTACTS:
             session.add(
@@ -339,7 +410,20 @@ def seed_contacts_if_empty(*, actor: str = "system") -> Dict[str, Any]:
                     profile_url=item.get("profile_url", ""),
                     content_url=item.get("content_url", ""),
                     wave=item.get("wave", "search"),
+                    status=item.get("status", "to_contact"),
                     notes=item.get("notes", ""),
+                    competitor_vet=_parse_competitor_vet(
+                        str(item.get("competitor_vet") or "unknown")
+                    ),
+                    competitor_vet_at=_parse_date(
+                        str(item.get("competitor_vet_at") or "")
+                    ),
+                    competitor_vet_evidence=str(
+                        item.get("competitor_vet_evidence") or ""
+                    ),
+                    competitor_brands_found=_parse_brands_found(
+                        item.get("competitor_brands_found")
+                    ),
                     created_by=actor,
                     updated_by=actor,
                 )
@@ -373,6 +457,7 @@ def send_branded_outreach_email(
     cta_label: str = "",
     actor: str,
     mark_messaged: bool = True,
+    template_id: str = "",
 ) -> Dict[str, Any]:
     email = (to_email or "").strip().lower()
     if not email or "@" not in email:
@@ -415,6 +500,14 @@ def send_branded_outreach_email(
         row = session.get(CreatorOutreachContact, cid)
         if row is None:
             raise CreatorOutreachError("Contact not found.")
+        policy = get_competitor_policy(session)
+        contact_for_check = _contact_dict(row)
+        try:
+            assert_gifted_outreach_allowed(
+                contact_for_check, template_id or "", policy
+            )
+        except ValueError as exc:
+            raise CreatorOutreachError(str(exc)) from exc
         row.email = email
         row.message_sent = body_clean
         row.last_email_at = datetime.now(timezone.utc)
@@ -465,9 +558,27 @@ def prepare_template_preview(
 
 
 def hub_context() -> Dict[str, Any]:
+    factory = get_session_factory()
+    policy: Dict[str, Any] = {}
+    if factory is not None:
+        try:
+            policy = get_competitor_policy_standalone(factory)
+        except Exception:
+            policy = {}
     return {
         "statuses": STATUSES,
         "platforms": PLATFORMS,
         "waves": WAVES,
         "templates": templates_as_dicts(),
+        "competitor_vet_risks": list(COMPETITOR_VET_LABELS.items()),
+        "competitor_policy": policy,
+        "gifted_template_ids": sorted(GIFTED_OUTREACH_TEMPLATE_IDS),
     }
+
+
+def refresh_competitor_policy_from_code() -> Dict[str, Any]:
+    factory = _session_factory()
+    with factory() as session:
+        policy = refresh_competitor_policy(session)
+        session.commit()
+        return policy
