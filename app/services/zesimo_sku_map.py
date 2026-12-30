@@ -8,9 +8,8 @@ Prefer cheap-ladder IDs only.
 Everything NOT listed here keeps existing rules:
   - Saudi fixed 3/5/10/20/50 → esimaccess
   - Saudi unlimited 1d / 14d → esimaccess (day-pass / no twin in this cut)
-  - Caribbean regional → telna
-  - Africa regional → telna
-  - Remaining ME silent (israel/tunisia/cyprus) → telna
+  - Caribbean / Africa regional → esimaccess or citrus per cutover map
+  - ME silent (israel/tunisia/cyprus) → esimaccess (Telna retired)
   - PAYG → citrus
 """
 
